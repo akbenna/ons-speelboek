@@ -308,7 +308,7 @@ async function deleteContent(item) {
 }
 
 /* ---------------- hoofdscherm ---------------- */
-const VIEWS = [['opstelling', 'Opstelling'], ['patronen', 'Patronen'], ['trainingen', 'Trainingen'], ['spelers', 'Spelers']];
+const VIEWS = [['opstelling', 'Opstelling'], ['patronen', 'Patronen'], ['concepten', 'Concepten'], ['trainingen', 'Trainingen'], ['spelers', 'Spelers']];
 function render() {
   const views = [...(S.staff ? [VIEWS[0], ['huiswerk', 'Huiswerk'], ...VIEWS.slice(1), ['beheer', 'Beheer']] : S.mode === 'player' ? [['week', 'Mijn week'], ...VIEWS] : VIEWS), ['uitleg', 'Uitleg']];
   if (!views.some(v => v[0] === S.view)) S.view = views[0][0];
@@ -320,7 +320,7 @@ function render() {
   document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { S.view = b.dataset.v; stopPlay(); render(); });
   if ($('#logout')) $('#logout').onclick = async e => { e.preventDefault(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
   if ($('#teamSel')) $('#teamSel').onchange = e => loadStaff(e.target.value);
-  ({ week: viewWeek, huiswerk: viewHomework, opstelling: viewLineup, patronen: viewPatterns, trainingen: viewTrainings, spelers: viewPlayers, beheer: viewAdmin, uitleg: viewHelp })[S.view]();
+  ({ week: viewWeek, huiswerk: viewHomework, opstelling: viewLineup, patronen: viewPatterns, concepten: viewPatterns, trainingen: viewTrainings, spelers: viewPlayers, beheer: viewAdmin, uitleg: viewHelp })[S.view]();
 }
 
 /* ---------------- veld ---------------- */
@@ -346,8 +346,20 @@ function drawPitch3D(svg) {
   });
   const [cx0, cy0, cs] = proj(50, 50); el('circle', { cx: cx0, cy: cy0, r: .35 * cs, fill: '#fff' }, svg);
 }
+S.figs = store.get('sb:figs') === '1';
 function makeToken(parent, own, club) {
   const g = el('g', { class: 'tok' }, parent);
+  if (own && S.figs) {
+    el('rect', { class: 'hit', x: -3.4, y: -6.2, width: 6.8, height: 11, rx: 2, fill: 'transparent' }, g);
+    el('ellipse', { cx: 0, cy: 1.7, rx: 1.6, ry: .45, fill: 'rgba(0,0,0,.4)' }, g);
+    const ring = el('ellipse', { class: 'ring', cx: 0, cy: 1.6, rx: 2.8, ry: .95, fill: 'none', stroke: '#ffd84d', 'stroke-width': '.45' }, g); ring.style.display = 'none';
+    el('path', { d: 'M-.55,0 L-.75,1.6 M.55,0 L.75,1.6', stroke: '#1a1a1a', 'stroke-width': '.55', 'stroke-linecap': 'round' }, g);
+    el('rect', { class: 'body', x: -1.25, y: -3.6, width: 2.5, height: 3.8, rx: .9, fill: club, stroke: '#fff', 'stroke-width': '.22' }, g);
+    el('circle', { cx: 0, cy: -4.55, r: .85, fill: '#f3f0ea', stroke: 'rgba(0,0,0,.35)', 'stroke-width': '.12' }, g);
+    const lab = el('text', { y: '-1.05', 'text-anchor': 'middle', 'font-size': '1.55', 'font-weight': '800', 'font-family': 'Barlow Condensed, Arial Narrow, sans-serif', fill: '#fff' }, g);
+    const nm = el('text', { y: '3.6', 'text-anchor': 'middle', 'font-size': '1.45', 'font-weight': '700', 'font-family': 'Barlow, sans-serif', fill: '#fff', stroke: 'rgba(0,0,0,.75)', 'stroke-width': '.45', 'paint-order': 'stroke' }, g);
+    return { g, ring, lab, nm };
+  }
   el('rect', { class: 'hit', x: -3.4, y: -2.8, width: 6.8, height: own ? 7.4 : 5, rx: 2, fill: 'transparent' }, g);
   if (own) {
     el('ellipse', { cx: 0, cy: 1.6, rx: 1.8, ry: .5, fill: 'rgba(0,0,0,.35)' }, g);
@@ -361,13 +373,25 @@ function makeToken(parent, own, club) {
   el('path', { d: 'M-.75,1.2 L-.45,-1.4 Q0,-2 .45,-1.4 L.75,1.2 Z', fill: '#f0d64a', stroke: '#8a7414', 'stroke-width': '.15' }, g);
   return { g };
 }
+/* Lagen op het gras voor concepten: zones (ruimte), lijnen (vorm van een linie of driehoek) en ringen onder spelers. */
+function drawOverlay(g, f, posOf, alpha = 1) {
+  g.innerHTML = ''; if (!f) return; g.style.opacity = alpha;
+  const C = { y: '#ffd84d', w: '#ffffff', r: '#ff5a5a', g: '#3ccf7a' };
+  (f.zones || []).forEach(z => el('polygon', { points: z.pts.map(([x, y]) => P2(x, y)).join(' '), fill: C[z.c] || C.y, 'fill-opacity': '.22', stroke: C[z.c] || C.y, 'stroke-opacity': '.6', 'stroke-width': '.25', 'stroke-dasharray': '1 .6' }, g));
+  (f.lines || []).forEach(l => {
+    let pts = l.ids.map(id => posOf(id)).filter(Boolean); if (l.sort) pts = pts.sort((a, b) => a[0] - b[0]);
+    if (pts.length < 2) return; if (l.closed) pts = [...pts, pts[0]];
+    el('polyline', { points: pts.map(([x, y]) => P2(x, y + 1.2)).join(' '), fill: 'none', stroke: C[l.c] || C.w, 'stroke-width': '.55', 'stroke-opacity': '.9', 'stroke-linejoin': 'round' }, g);
+  });
+  (f.rings || []).forEach(id => { const p = posOf(id); if (!p) return; const [sx, sy, sc] = proj(p[0], p[1]); el('ellipse', { cx: sx, cy: sy + 1.5 * sc, rx: 2.6 * sc, ry: .95 * sc, fill: 'none', stroke: '#fff', 'stroke-width': .3 * sc }, g); });
+}
 /* Board: statisch veld met verplaatsbare spelers (opstelling, stap voor stap, animatiebord). */
 function Board(svg, prefix) {
   drawPitch3D(svg);
   const defs = el('defs', {}, svg);
   [['W', '#ffffff'], ['Y', '#ffd84d']].forEach(([n, c]) => { const m = el('marker', { id: prefix + n, viewBox: '0 0 6 6', refX: '5', refY: '3', markerWidth: '3.2', markerHeight: '3.2', orient: 'auto' }, defs); el('path', { d: 'M0,0 L6,3 L0,6 z', fill: c }, m); });
   const club = getComputedStyle(document.documentElement).getPropertyValue('--club').trim() || '#db1e3b';
-  const gA = el('g', {}, svg), gT = el('g', {}, svg);
+  const gO = el('g', {}, svg), gA = el('g', {}, svg), gT = el('g', {}, svg);
   const ball = el('g', { class: 'ballg' }, svg);
   el('ellipse', { cx: .3, cy: .7, rx: .8, ry: .25, fill: 'rgba(0,0,0,.35)' }, ball); el('circle', { r: .75, fill: '#fff', stroke: '#111', 'stroke-width': '.18' }, ball); ball.style.display = 'none';
   const toks = {};
@@ -376,6 +400,7 @@ function Board(svg, prefix) {
   const place = (k, x, y) => { const t = toks[k]; if (!t) return; t.x = x; t.y = y; put(t.g, x, y); };
   return {
     svg, place,
+    overlay(f, map) { drawOverlay(gO, f, id => toks['s' + (map ? map[id] || id : id)] ? [toks['s' + (map ? map[id] || id : id)].x, toks['s' + (map ? map[id] || id : id)].y] : null); },
     toField(e) { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse()); const [x, y] = unproj(p.x, p.y); return [Math.min(99, Math.max(1, x)), Math.min(99, Math.max(1, y))]; },
     render(list, instant) {
       if (instant) svg.classList.add('noanim');
@@ -647,6 +672,8 @@ function allPatterns() {
   const over = new Map(db.filter(p => libSlugs.has(p.data.slug)).map(p => [p.data.slug, p]));
   return [...lib.map(p => over.get(p.data.slug) || p), ...db.filter(p => !libSlugs.has(p.data.slug)).map(p => Object.assign(p, { own: true }))];
 }
+function allConcepts() { return (FM().CONCEPTS || []).map((p, i) => ({ id: 'con-' + p.id, kind: 'pattern', title: p.name, sort: i, lib: true, concept: true, data: { slug: p.id, sys: p.sys, fase: p.fase, tegen: p.tegen, uitleg: p.uitleg, kijk: p.kijk, frames: p.frames } })); }
+const patList = () => S.view === 'concepten' ? allConcepts() : allPatterns();
 const patSys = P => (P.data.sys && FM().SYSTEMS[P.data.sys]) ? P.data.sys : FM().ORDER[0];
 /* Wie staat waar: het systeemsjabloon, met de spelers uit de opstelling van dat systeem. */
 function patCast(P) {
@@ -667,7 +694,7 @@ function patStates(P) {
   const cast = patCast(P), pos = Object.fromEntries(cast.map(c => [c.n, [c.x, c.y]])), alias = Object.fromEntries(cast.map(c => [c.demo, c.n]));
   return P.data.frames.map(f => {
     if (f.set) Object.entries(f.set).forEach(([k, v]) => { const id = pos[k] ? k : alias[k]; if (id) pos[id] = [v[0], v[1]]; });
-    return { pos: JSON.parse(JSON.stringify(pos)), opp: f.opp || [], ball: f.ball, cap: f.cap, ar: f.ar };
+    return { pos: JSON.parse(JSON.stringify(pos)), opp: f.opp || [], ball: f.ball, cap: f.cap, ar: f.ar, ov: { lines: f.lines, rings: f.rings, zones: f.zones } };
   });
 }
 function patCap(P, cap) {
@@ -707,6 +734,7 @@ function Film(svg, P) {
   const club = getComputedStyle(document.documentElement).getPropertyValue('--club').trim() || '#db1e3b';
   const ghost = el('g', { class: 'ghost' }, svg); ghost.style.display = 'none';
   el('circle', { r: 2.4, fill: 'none', stroke: '#ffd84d', 'stroke-width': '.5', 'stroke-dasharray': '1 .7' }, ghost);
+  const gOv = el('g', {}, svg);
   const gTrail = el('g', { fill: 'none', 'stroke-linecap': 'round' }, svg);
   const gT = el('g', {}, svg);
   const cast = patCast(P), states = patStates(P);
@@ -733,10 +761,10 @@ function Film(svg, P) {
   });
   function draw(a, b, p, kk) {
     const e = ease(Math.min(1, Math.max(0, p))), lerp = (u, v, f = e) => [u[0] + (v[0] - u[0]) * f, u[1] + (v[1] - u[1]) * f];
-    const order = [];
+    const order = [], cur = {};
     gTrail.innerHTML = '';
     cast.forEach(c => {
-      const pa = a.pos[c.n], pb = b.pos[c.n], pos = lerp(pa, pb); toks[c.n].y = pos[1]; put(toks[c.n].g, pos[0], pos[1], me.follow === c.n); order.push(toks[c.n]);
+      const pa = a.pos[c.n], pb = b.pos[c.n], pos = lerp(pa, pb); cur[c.n] = pos; toks[c.n].y = pos[1]; put(toks[c.n].g, pos[0], pos[1], me.follow === c.n); order.push(toks[c.n]);
       if (p > 0 && p < 1 && dist(pa, pb) > 4) {
         const back = lerp(pa, pb, Math.max(0, e - .35));
         el('polyline', { points: `${P2(back[0], back[1])} ${P2(pos[0], pos[1])}`, stroke: me.follow === c.n ? 'rgba(255,216,77,.55)' : 'rgba(255,255,255,.28)', 'stroke-width': '1.1' }, gTrail);
@@ -765,6 +793,8 @@ function Film(svg, P) {
     }
     order.sort((u, v) => (u.y + (u.lab ? .6 : 0)) - (v.y + (v.lab ? .6 : 0))).forEach(o => gT.appendChild(o.g));
     svg.appendChild(shadow); svg.appendChild(ballG);
+    const ov = b.ov && (b.ov.lines || b.ov.rings || b.ov.zones) ? b.ov : (p < .5 ? a.ov : null);
+    drawOverlay(gOv, ov, id => cur[id], b.ov === ov ? Math.min(1, Math.max(.15, p * 1.4)) : 1 - p * 2);
   }
   function decorate() {
     cast.forEach(c => { const t = toks[c.n]; const on = me.follow === c.n; t.ring.style.display = on ? '' : 'none'; t.g.style.opacity = me.follow && !on ? '.42' : '1'; t.nm.style.display = me.names || on ? '' : 'none'; });
@@ -799,7 +829,10 @@ function Film(svg, P) {
   return me;
 }
 function viewPatterns() {
-  const all = allPatterns();
+  /* Patronen en Concepten delen deze weergave; elk onthoudt zijn eigen keuze. */
+  if (S.patView !== S.view) { S.patMem ||= {}; if (S.patView) S.patMem[S.patView] = { pat: S.pat, psys: S.psys }; Object.assign(S, S.patMem[S.view] || { pat: null, psys: null }); S.patView = S.view; S.step = 0; }
+  const CON = S.view === 'concepten';
+  const all = patList();
   if (!all.length) { $('#view').innerHTML = `<div class="panel empty">Nog geen patronen.</div>`; return; }
   if (film) film.stop(); stopPlay();
   const mSys = sysOf(matchLineup());
@@ -816,21 +849,24 @@ function viewPatterns() {
   if (!S.follow && S.mode === 'player' && S.me) S.follow = cast.find(c => c.pid === S.me.id)?.n || null;
   $('#view').innerHTML = `<div class="pickers">
       <label class="pick"><span>Systeem</span><select class="i" id="psysSel">${systems.map(c => `<option value="${c}" ${c === S.psys ? 'selected' : ''}>${c === mSys ? '★ ' : ''}${esc(FM().SYSTEMS[c].titel)}</option>`).join('')}</select></label>
-      <label class="pick"><span>Patroon</span><select class="i" id="patSel">${pats.map(p => `<option value="${p.id}" ${p.id === S.pat ? 'selected' : ''}>${p.data.fase ? FASE[p.data.fase] + ' · ' : ''}${esc(p.title)}${p.own ? ' (eigen)' : p.data.edited ? ' (aangepast)' : ''}</option>`).join('')}</select></label>
+      <label class="pick"><span>${CON ? 'Concept' : 'Patroon'}</span><select class="i" id="patSel">${pats.map(p => `<option value="${p.id}" ${p.id === S.pat ? 'selected' : ''}>${p.data.fase ? FASE[p.data.fase] + ' · ' : ''}${esc(p.title)}${p.own ? ' (eigen)' : p.data.edited ? ' (aangepast)' : ''}</option>`).join('')}</select></label>
       ${oppPicker()}</div>
-    ${noFit ? `<p class="small fitline">Voor een tegenstander die “${esc(tegenLabel(S.opp).toLowerCase())}” is nog geen patroon gekoppeld; je ziet alle patronen.</p>` : ''}
+    ${noFit ? `<p class="small fitline">Voor een tegenstander die “${esc(tegenLabel(S.opp).toLowerCase())}” is nog niets gekoppeld; je ziet alles.</p>` : ''}
     <div class="layout patlayout"><div>${S.pmode === 'film' ? '<div class="filmwrap"><svg class="pitch film" id="fpitch" aria-label="Geanimeerd spelpatroon"></svg></div>' : '<div class="filmwrap"><svg class="pitch film" id="ppitch" aria-label="Veld met spelpatroon"></svg></div>'}</div>
     <div class="panel"><div class="kicker" id="pstep"></div><h2 id="ptitle">${esc(P.title)}</h2>
       ${(P.data.tegen || []).length ? `<p class="small muted" style="margin:0 0 4px">Goed tegen: ${P.data.tegen.map(t => esc(tegenLabel(t).toLowerCase())).join(' · ')}</p>` : ''}
+      ${P.data.uitleg ? `<p class="idea" style="margin:4px 0 6px">${esc(P.data.uitleg)}</p>` : ''}
+      ${(P.data.kijk || []).length ? `<details class="speelwijze"><summary>Waar let je op</summary><ul class="kijk">${P.data.kijk.map(k => `<li>${esc(k)}</li>`).join('')}</ul></details>` : ''}
       <p class="caption" id="pcap" aria-live="polite"></p><p class="you" id="pyou" aria-live="polite"></p>
-      ${S.pmode === 'film' ? `<div class="row mt"><button class="btn primary" id="fplay">▶ Afspelen</button><button class="btn" id="fslow" aria-pressed="${S.slow ? 'true' : 'false'}">${S.slow ? 'Normaal tempo' : 'Langzaam'}</button><button class="btn ghost" id="toStep">Stap voor stap</button></div>`
+      ${S.pmode === 'film' ? `<div class="row mt"><button class="btn primary" id="fplay">▶ Afspelen</button><button class="btn" id="fslow" aria-pressed="${S.slow ? 'true' : 'false'}">${S.slow ? 'Normaal tempo' : 'Langzaam'}</button><button class="btn ghost" id="toStep">Stap voor stap</button><button class="btn ghost" id="figB">${S.figs ? 'Rondjes' : 'Poppetjes'}</button></div>`
         : `<div class="row mt"><button class="btn" id="pprev">Vorige</button><button class="btn primary" id="pplay">Afspelen</button><button class="btn" id="pnext">Volgende</button><button class="btn ghost" id="toFilm">Film</button></div><p class="small muted mt">Witte lijn: pass. Gele stippellijn: loopactie. Witte stippen: dribbel.</p>`}
       <label class="f" for="pfol">Volg een speler</label><select class="i" id="pfol"><option value="">Niemand, het hele team</option>${cast.map(c => `<option value="${esc(c.n)}" ${c.n === S.follow ? 'selected' : ''}>${esc(c.name)} (${c.num})</option>`).join('')}</select>
       <div class="row mt"><button class="btn" id="quizB" ${S.follow ? '' : 'disabled'}>Waar loop jij naartoe?</button></div>
       <div id="quiz" class="quiz" hidden></div>
-      <div class="row mt"><button class="btn" id="vidB">Deel als video</button>${S.staff ? `<button class="btn ghost" id="editP">Patroon aanpassen</button><button class="btn ghost" id="newP">Nieuw patroon</button>` : ''}</div></div></div>`;
+      <div class="row mt"><button class="btn" id="vidB">Deel als video</button>${S.staff && !CON ? `<button class="btn ghost" id="editP">Patroon aanpassen</button><button class="btn ghost" id="newP">Nieuw patroon</button>` : ''}</div></div></div>`;
   $('#vidB').onclick = () => { if (S.pmode !== 'film') { S.pmode = 'film'; viewPatterns(); } shareVideo(); };
-  if (S.staff) { $('#editP').onclick = () => editPattern(curPat()); $('#newP').onclick = () => editPattern(null, S.psys); }
+  if ($('#editP')) { $('#editP').onclick = () => editPattern(curPat()); $('#newP').onclick = () => editPattern(null, S.psys); }
+  if ($('#figB')) $('#figB').onclick = () => { S.figs = !S.figs; store.set('sb:figs', S.figs ? '1' : '0'); viewPatterns(); };
   $('#psysSel').onchange = () => { S.psys = $('#psysSel').value; S.pat = null; viewPatterns(); };
   $('#patSel').onchange = () => { S.pat = $('#patSel').value; S.step = 0; viewPatterns(); };
   wireOpp(() => { S.pat = null; viewPatterns(); });
@@ -860,13 +896,13 @@ function showCap(k) {
   $('#pcap').textContent = patCap(P, st[k].cap);
   $('#pyou').textContent = S.follow ? youLine(P, st, k, S.follow) : '';
 }
-const curPat = () => allPatterns().find(p => p.id === S.pat);
+const curPat = () => patList().find(p => p.id === S.pat) || allPatterns().find(p => p.id === S.pat);
 function stopPlay() { if (timer) { clearInterval(timer); timer = null; } const b = $('#pplay'); if (b) b.textContent = 'Afspelen'; }
 function drawPat(instant) {
   const P = curPat(), cast = patCast(P), st = patStates(P), f = st[S.step], fr = P.data.frames[S.step];
   const list = cast.map(c => ({ key: 's' + c.n, name: c.show, label: c.num, x: f.pos[c.n][0], y: f.pos[c.n][1] }));
   (f.opp || []).forEach((o, i) => list.push({ key: 'o' + i, team: 'opp', x: o[0], y: o[1] }));
-  patBoard.render(list, instant); patBoard.ball(fr.ball); patBoard.arrows(fr.ar);
+  patBoard.render(list, instant); patBoard.ball(fr.ball); patBoard.arrows(fr.ar); patBoard.overlay(fr);
   patBoard.svg.querySelectorAll('.tok').forEach(g => { g.style.opacity = S.follow && g.dataset.key !== 's' + S.follow && g.dataset.key[0] === 's' ? '.45' : '1'; const r = g.querySelector('.ring'); if (r) r.style.display = g.dataset.key === 's' + S.follow ? '' : 'none'; });
   showCap(S.step);
   $('#pprev').disabled = S.step === 0; $('#pnext').disabled = S.step === st.length - 1;
@@ -1432,6 +1468,7 @@ const HELP_TRAINER = [
     ['Trainingsplan en oefenvormen', 'In Trainingen staat een weekplan. Met “Gebruik deze training” zet je een week klaar; met “Training kopiëren” plak je hem in WhatsApp of een mail. Bij elke oefenvorm staan het probleem, waarom en hoe, coachpunten en een makkelijkere of moeilijkere variant. Je kunt oefenvormen en weken aanpassen of toevoegen.'],
     ['Patronen als film', 'In Patronen kies je in de keuzelijsten het systeem (de ster is de wedstrijdopstelling) en het patroon; voor elk patroon staat de fase (opbouw, aanval, omschakelen, verdedigen) en tegen welk type tegenstander het werkt. Een pass vertrekt pas als de loopactie op gang is, een lange bal gaat door de lucht, tegenstanders schuiven mee met de bal en wie loopt laat een spoor achter. Het speelt af als een filmpje op een schuin veld, met rugnummers en gele pionnen als tegenstanders. “Langzaam” halveert het tempo; “Stap voor stap” laat pijlen en elke stap apart zien.'],
     ['Volg een speler', 'Kies bij “Volg een speler” een naam. Die speler krijgt een gele ring, de rest wordt lichter, en bij elke stap staat in één zin wat híj doet. Op de pagina van een speler staat hij zelf al gekozen.'],
+    ['Concepten', 'In Concepten staan korte animaties van één principe: opbouw via de zijkant, opbouw via het midden, schuiven als linie en druk zetten met dekking erachter. Lijnen laten de vorm zien (een driehoek of een linie), ringen de spelers waar het om draait, gekleurde vlakken de ruimte. Bij elk concept staat in twee zinnen het idee en “Waar let je op”. Elk systeem heeft zijn eigen versie, zodat de driehoeken kloppen met jullie opstelling; “Volg een speler” en “Waar loop jij naartoe?” werken er ook mee. Met “Poppetjes” zie je figuurtjes in plaats van rondjes.'],
     ['Delen als video', 'Tik bij een patroon op “Deel als video”. De app maakt er een filmpje van, met de uitleg in beeld; volg je een speler, dan staat ook zijn zin erbij. Op de telefoon kies je daarna direct WhatsApp, op de computer wordt het bestand gedownload.'],
     ['Zelf een patroon maken', 'Tik op “Nieuw patroon” (in het gekozen systeem) of “Patroon aanpassen”. Sleep spelers en pionnen naar hun plek, kies bij wie de bal is en schrijf bij elke stap een korte uitleg. Met “+ Stap erbij” maak je de volgende stap; die begint waar de vorige eindigde. De pijlen tekent de app zelf. Na “Opslaan” speelt je patroon als film en werkt “Waar loop jij naartoe?” er ook mee.'],
     ['Waar loop jij naartoe?', 'Kies eerst een speler en tik dan op “Waar loop jij naartoe?”. Het filmpje stopt vlak voor elke actie van die speler; hij sleept zijn rondje naar de plek waar hij heen gaat en ziet meteen of het klopt. Kijken én zelf aanwijzen blijft beter hangen dan alleen kijken. Laat kinderen het thuis doen, of samen op een tablet in de kleedkamer.']
@@ -1454,6 +1491,7 @@ const HELP_PLAYER = [
   ['Voor spelers en ouders', [
     ['Mijn week', 'Hier staat jouw taak op het veld in de opstelling voor de komende wedstrijd: wat je doet met de bal, zonder de bal, na balverlies, na balwinst en bij corners en vrije trappen. Daaronder staan je thuisoefeningen van deze week.'],
     ['Thuis oefenen', 'Elke oefening duurt ongeveer tien minuten, op het terras, een pad of tegen een muur, alleen of met een ouder of vriend. Gedaan? Tik op de smiley die past bij hoe het ging. De trainer ziet dat en kan je een compliment sturen. Per ongeluk getikt? Kies “Toch nog niet gedaan”.'],
+    ['Concepten', 'In Concepten zie je korte filmpjes van één idee, zoals een driehoek maken of als linie schuiven. Kies jezelf bij “Volg een speler” om te zien wat jij doet.'],
     ['Tactiek oefenen', 'Tik op “Tactiek oefenen: volg jezelf”. Je ziet een filmpje van een spelsituatie; jij hebt een gele ring en onder het veld staat wat jij doet. Tik op “Waar loop jij naartoe?”: het filmpje stopt en jij sleept je rondje naar de plek waar je heen moet. Hoeveel had je goed?'],
     ['Meekijken', 'In Opstelling tik je op een speler om zijn taken te zien. In Trainingen zie je wat we op de training doen.'],
     ['Privacy', 'We bewaren alleen je voornaam of bijnaam, rugnummer, positie en welke oefeningen je hebt gedaan. Onderaan Mijn week kan een ouder de toestemming intrekken; dan worden de gegevens meteen verwijderd.']
