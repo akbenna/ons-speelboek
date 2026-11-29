@@ -188,7 +188,7 @@ function lineupFromSystem(code) {
     const p = S.players.find(x => !used.has(x.id) && x.active !== false && (x.position || '').toLowerCase() === naam);
     if (p) { sl.player_id = p.id; used.add(p.id); }
   });
-  slots.forEach(sl => { sl.alt = (FM().ALT[sl.role] || []).map(byName).filter(id => id && id !== sl.player_id); });
+  slots.forEach((sl, i) => { sl.alt = (T.slots[i].alt || FM().ALT[sl.role] || []).map(byName).filter(id => id && id !== sl.player_id); });
   return { sys: code, slug: 'sys-' + code, slots };
 }
 async function ensureSystems() {
