@@ -59,7 +59,7 @@ const HOME = [
 const PERSONAL = {
   Amine: ['De eerste weken begin je linksachter en schuif je bij balbezit naar binnen.'],
   Maddox: ['Als het tegenzit: bij het afgesproken signaal adem je even uit en speel je door.', 'Als Mees er niet is, keep jij.'],
-  Joas: ['Als Mees er niet is, speel je links en loop je mee terug om Nassim te helpen.'],
+  Joas: ['Voor je de bal krijgt: twee keer omkijken. Weet al wie er vrij staat.', 'Na je actie eerst opkijken: staat er iemand beter, speel hem dan aan. Sta je vrij voor het doel, schiet.', 'Bal kwijt? Vijf seconden jagen op hun back, daarna terug tot de middenlijn.'],
   Mees: ['Na een fout: handschoenen goed, “volgende bal”.']
 };
 /* Oude opstellingen uit de eerste versie: drie horen bij een systeem, vier waren situaties van ons team en worden niet meer getoond. */
